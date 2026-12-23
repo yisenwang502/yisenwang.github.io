@@ -1,0 +1,185 @@
+###############################################################################################################################
+# IntRatDf.txt: Save this file as  IntRatDf.txt to use it,                  												  #
+# stay in the same directory, get into Maple (by typing: maple <Enter> )        											  #
+# then type: read `IntRatDf.txt`: <Enter>                               													  #
+# written by Yisen Wang <wangyisen@amss.ac.cn> in                               											  #
+# RICAM, Austrian Academy of Sciences, on 22.06.2026																		  #
+###############################################################################################################################
+
+
+with(DifferentialGeometry):
+with(Tools):
+with(combinat):
+with(LinearAlgebra):
+
+
+###############################################################################################################################
+# The list of the variables, in the desired order, must be assigned before reading this document,							  #
+# e.g., vars := [x, y, z].																									  #
+# This list determines the order used by the command "Intdf" when integrating differential forms. 							  #
+# The integration process starts with the last variable, vars[-1], 															  #
+# and proceeds backwards to the first variable, vars[1].																	  #
+###############################################################################################################################
+
+###############################################################################################################################
+# Name: HermiteOneForm																									 	  #
+# Calling sequence: HermiteOneForm(F, vars)																					  #
+# Input:																													  #
+# 		F: a list of rational functions [f_1,...,f_n] representing f_1 dx_1 + ... + f_n dx_n;								  #
+#		vars: a list of variables [x_1,...,x_n];																			  #
+# Output:																												 	  #
+#		g: the primitive of the integrable part;																			  #
+#		R: the remainder list.																								  #
+###############################################################################################################################
+
+HermiteOneForm := proc(F, vars)
+	local n, g, r, R, i, FF, VARS, gg, RR, T;
+	n := nops(vars);
+	if F[-1] = 0 then
+		if n = 1 then return 0, [0]; end if;
+		g := 0; r := 0; R := [seq(0, i=1..n)];
+		FF := subsop(-1 = NULL, F);
+		else
+			g, r := DEtools[ReduceHyperexp](F[-1],vars[-1]);
+			if n=1 then return g, [r]; end if;
+			R := [seq(int(diff(r,vars[i]),vars[-1]),i=1..n-1),r];
+			FF := [seq(simplify(F[i]-diff(g,vars[i])-R[i]),i=1..n-1)];
+	end if;
+	VARS := subsop(-1 = NULL, vars);
+	gg, RR := HermiteOneForm(FF, VARS);
+	return simplify(g+gg), [seq(simplify(R[i]+RR[i]),i=1..n-1),r];
+end proc:
+
+
+#############################################################################################################################
+# Name: NestSeqCoeff																										#
+# Calling sequence: NestSeqCoeff(vars, dvars)																				#
+# Input:																													#
+#		p: a multivariate polynomial w.r.t. the variables;																	#
+#		vars: a list of variables;																							#
+#		dvars: the degree bound for the list of variables;																	#
+# Output:																													#
+#		s: a list of coefficients that is nested w.r.t. the variables with the degree bound as dvars.						#
+#############################################################################################################################
+
+NestSeqCoeff:= proc(p, vars, dvars)
+	local i, j, k, n, s;
+	n := nops(vars);
+	s := [p];
+	for i from 1 to n do
+		s := [seq(seq(coeff(s[j], vars[i], k), k=0..dvars[i]), j=1..nops(s))];
+	end do;
+return s;
+end proc:
+
+##########################################################################################################################
+# Name: CTOneForm																										 #
+# Calling sequence: CTOneForm(F, t, vars, Dt)																			 #
+# Input:																												 #
+#		F: a list of rational functions [f_1,...,f_n] representing omega = f_1 dx_1 + ... + f_n dx_n;					 #
+#		t: a parameter;																									 #
+#		vars: a list of variables [x_1,...,x_n];																		 #
+#		Dt: a variable representing the derivative operator with respect to t;											 #
+# Output:																												 #
+#		L: a telescoper as a polynomial in k(t)[Dt];																	 #
+#		g: a certificate;																								 #
+#		true or false: check if the ouput telescoper and certificate satisfy the equation L(omega)=dg.					 #
+##########################################################################################################################
+
+CTOneForm := proc(F, t, vars, Dt)
+	local G, R, FF, i, j, l, g, r, L, n, den, M, S, dvars, T;
+	n := nops(vars);
+	g, r := HermiteOneForm(F, vars);
+	den := lcm(seq(denom(r[i]),i=1..n));
+	dvars := [seq(degree(den, vars[i]),i=1..n)];
+#	return den, dx, dy, dx;
+	M := [[seq(op(NestSeqCoeff(expand(normal(den*r[l])), vars, dvars)),l=1..n)]];
+	G := [g]; R := [r];
+	S := {};
+	while S = {} do
+		g, r := HermiteOneForm([seq(diff(r[i],t),i=1..n)], vars);
+		G := [op(G), g];
+		R := [op(R), r];
+		M := [op(M), [seq(op(NestSeqCoeff(expand(normal(den*r[l])), vars, dvars)),l=1..n)]];
+		S := NullSpace(Transpose(Matrix(M)));
+	end do;
+#	return S, G, R;
+	L := add(S[1][i]*Dt^(i-1),i=1..nops(R));
+	g := add(S[1][i]*add(diff(G[j],[t$(i-j)]),j=1..i),i=1..nops(R));
+	T := [seq(add(S[1][i]*diff(F[j],[t$(i-1)]),i=1..nops(R))-diff(g, vars[j]),j=1..n)];
+	return L, simplify(g), andmap(c -> evalb(simplify(c) = 0), T);
+end proc:
+
+
+
+###############################################################################################################################
+
+DGsetup(vars,M);
+theta := DGinfo(M, "FrameBaseForms");
+
+
+
+###############################################################################################################################
+# Name: IsZeroKForm																										 	  #
+# Calling sequence: IsZeroKForm(omega, k)																					  #
+# Input:																													  #
+#		omega: a differential form defined in the frame M;																	  #
+#		k: the degree of omega;																							 	  #
+# Output:																												 	  #
+#		true or false: check if omega is a zero form or not.																  #
+###############################################################################################################################
+
+IsZeroKForm := proc(omega, k)
+    local n, inds, coeffs, i;
+    n := nops(theta);
+    inds := combinat:-choose([seq(i, i = 1 .. n)], k);
+    coeffs := DGinfo(omega, "CoefficientList", inds);
+    return andmap(c -> evalb(simplify(c) = 0), coeffs);
+end proc:
+
+
+##############################################################################################################################
+# Name: Intdf																												 #
+# Calling sequence: Intdf(omega)																							 #
+# Input:																													 #
+#		omega: the integrand differential form with rational coefficients of vars;											 #
+# Output: 																												 	 #
+#		phi: a primitive of omega w.r.t. the exterior derivative operator.													 #
+#		true or false: check if the exterior derivative of phi is equal to omega or not. 									 #
+##############################################################################################################################
+
+Intdf := proc(omega)
+	local omegai, gens, coeffs, k, m, n, inds, i, terms, basis, r, omegam, omegan, phi, eta;
+	n := nops(vars); 
+	#DGsetup(vars, M);
+	omegai := evalDG(omega);
+	#theta := DGinfo(M, "FrameBaseForms");
+	k := DGinfo(omegai, "FormDegree"); 
+	phi := DGzero("form", k-1);
+	while k <= n do
+		inds := combinat:-choose([seq(i, i = 1 .. n - 1)], k-1); 
+		for i to nops(inds) do inds[i] := [op(inds[i]), n]; end do; 
+		coeffs := DGinfo(omegai, "CoefficientList", inds); 
+		terms := []; 
+		if k = 1 then terms := [int(coeffs[1], vars[n])]; end if;
+		if 1 < k then 
+			for i to nops(inds) do 
+				if coeffs[i] <> 0 then
+					basis := theta[inds[i][1]];
+					for r from 2 to k - 1 do
+						basis := basis &w theta[inds[i][r]];
+					end do;
+					terms := [op(terms), (-1)^(k - 1)*int(coeffs[i], vars[n])*basis];
+				end if;
+			end do; 
+		end if; 
+		omegam := evalDG(convert(terms, `+`)); 
+		omegai := omegai &minus ExteriorDerivative(omegam);
+		phi := phi &plus omegam; n := n - 1;
+		if IsZeroKForm(omegai,k) then break; fi;
+	end do; 
+	eta := evalDG(omega) &minus ExteriorDerivative(phi):
+	return simplify(convert(phi,ln)), IsZeroKForm(eta,k);
+end proc:
+
+
